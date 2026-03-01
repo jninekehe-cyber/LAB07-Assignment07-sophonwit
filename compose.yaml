@@ -1,0 +1,86 @@
+name: event-registration-system
+
+services:
+  db-server:
+    image: mysql:8.0
+    container_name: ${MY_USERNAME}-db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_root_pass
+      MYSQL_DATABASE: ${DB_NAME}
+      MYSQL_USER: ${MY_USERNAME}
+      MYSQL_PASSWORD_FILE: /run/secrets/db_pass_pass
+    volumes:
+      - db-storage:/var/lib/mysql
+    secrets:
+      - db_root_pass
+      - db_pass_pass
+    networks:
+      - backend-zone
+
+  backend-php:
+    build: .  # <--- เพิ่มบรรทัดนี้เพื่อให้อ่านไฟล์ Dockerfile
+    image: custom-php-fpm:latest  # <--- เปลี่ยนชื่อ Image เพื่อไม่ให้ซ้ำกับของเดิม
+    container_name: ${MY_USERNAME}-php
+    restart: always
+    depends_on:
+      - db-server
+    volumes:
+      - ./app:/var/www/html
+    secrets:
+      - db_pass_pass
+    networks:
+      - backend-zone
+
+  web-proxy:
+    image: nginx:latest
+    container_name: ${MY_USERNAME}-web
+    restart: always
+    depends_on:
+      - backend-php
+    ports:
+      - "${HTTP_PORT}:80"
+    volumes:
+      - ./app:/var/www/html
+    configs:
+      - source: my-nginx-config
+        target: /etc/nginx/conf.d/default.conf
+    networks:
+      - frontend-zone
+      - backend-zone
+
+  db-management:
+    image: phpmyadmin:latest
+    container_name: ${MY_USERNAME}-pma
+    restart: always
+    depends_on:
+      - db-server
+    ports:
+      - "${PMA_PORT}:80"
+    environment:
+      PMA_HOST: db-server
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_root_pass
+    secrets:
+      - db_root_pass
+    networks:
+      - frontend-zone
+      - backend-zone
+
+networks:
+  frontend-zone:
+    driver: bridge
+  backend-zone:
+    driver: bridge
+
+volumes:
+  db-storage:
+
+secrets:
+  db_root_pass:
+    file: ./secret/.db_root_pass.txt
+  db_pass_pass:
+    file: ./secret/.db_pass_pass.txt
+
+configs:
+  my-nginx-config:
+    file: ./nginx/my-nginx.conf
